@@ -47,12 +47,17 @@ jobs:
       if: env.USE_CUSTOM_CLANG == 'false'
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace
-        mkdir clang-aosp
-        wget https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${{ env.CLANG_BRANCH }}/clang-${{ env.CLANG_VERSION }}.tar.gz
-        tar -C clang-aosp/ -zxvf clang-${{ env.CLANG_VERSION }}.tar.gz
-        mkdir gcc-aosp
-        wget https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
-        tar -C gcc-aosp/ -zxvf android-12.1.0_r27.tar.gz
+        mkdir -p clang-aosp gcc-aosp
+        sudo apt-get install -y libtinfo5 libncurses5 || true
+        # Google removed branch master-kernel-build-2022 (HTTP 400 Bad Request).
+        # Use Proton Clang, which is built for 4.x Android kernels.
+        wget -q -O clang.tar.gz "https://codeload.github.com/kdrag0n/proton-clang/tar.gz/refs/heads/master"
+        tar -C clang-aosp/ --strip-components=1 -zxvf clang.tar.gz
+        # gcc-4.9 prebuilt via LineageOS mirror of the AOSP prebuilts
+        wget -q -O gcc.tar.gz "https://codeload.github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9/tar.gz/refs/heads/lineage-19.1"
+        tar -C gcc-aosp/ --strip-components=1 -zxvf gcc.tar.gz
+        clang-aosp/bin/clang --version || true
+        gcc-aosp/bin/aarch64-linux-android-gcc --version || true
 
     - name: Download Custom-Clang
       if: env.USE_CUSTOM_CLANG == 'true'
