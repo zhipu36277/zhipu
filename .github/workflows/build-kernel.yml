@@ -5,6 +5,9 @@ on:
 
   workflow_dispatch:
 
+  push:
+    branches: [ main ]
+
 jobs:
   build:
     name: Build Kernel by ${{ github.actor }}
@@ -214,3 +217,4 @@ jobs:
       with:
         name: boot${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
         path: kernel_workspace/boot.img
+# build trigger marker
