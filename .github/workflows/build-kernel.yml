@@ -53,6 +53,10 @@ jobs:
         # Use Proton Clang, which is built for 4.x Android kernels.
         wget -q -O clang.tar.gz "https://codeload.github.com/kdrag0n/proton-clang/tar.gz/refs/heads/master"
         tar -C clang-aosp/ --strip-components=1 -zxvf clang.tar.gz
+        # Proton Clang ships an old LLD symlinked as 'ld'; it cannot parse the
+        # host glibc 2.39 SHT_RELR (.relr.dyn) sections. Remove it so host
+        # tools fall back to the system GNU ld.
+        rm -f clang-aosp/bin/ld clang-aosp/bin/ld.bfd clang-aosp/bin/ld.gold
         # gcc-4.9 prebuilt via LineageOS mirror of the AOSP prebuilts
         wget -q -O gcc.tar.gz "https://codeload.github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9/tar.gz/refs/heads/lineage-19.1"
         tar -C gcc-aosp/ --strip-components=1 -zxvf gcc.tar.gz
