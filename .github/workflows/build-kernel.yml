@@ -5,9 +5,6 @@ on:
 
   workflow_dispatch:
 
-  push:
-    branches: [ main ]
-
 jobs:
   build:
     name: Build Kernel by ${{ github.actor }}
@@ -107,18 +104,20 @@ jobs:
         DEFCONFIG_PATH=arch/${{ env.TARGET_ARCH }}/configs/${{ env.KERNEL_DEFCONFIG }}
         curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" -o /tmp/ksu_setup.sh
         bash /tmp/ksu_setup.sh ${{ env.KERNELSU_TAG }}
-        echo "[verify] symlink:"
-        ls -l drivers/kernelsu
-        echo "[verify] drivers/Makefile:"
+        echo "[info] KSU version: $(git -C KernelSU describe --tags --always 2>/dev/null || echo unknown)"
+        ls -ld drivers/kernelsu
+        grep -n "^config " drivers/kernelsu/Kconfig || true
+        grep -n "drivers/kernelsu/Kconfig" drivers/Kconfig || { echo "KCONFIG_SOURCE_MISSING"; exit 1; }
         grep -n "kernelsu" drivers/Makefile || { echo "MAKEFILE_PATCH_MISSING"; exit 1; }
-        echo "[verify] drivers/Kconfig:"
-        grep -n "drivers/kernelsu/Kconfig" drivers/Kconfig || { echo "KCONFIG_PATCH_MISSING"; exit 1; }
-        echo "[fix] enabling CONFIG_KSU + kprobes hook in defconfig"
-        sed -i "/^CONFIG_KSU/d;/^CONFIG_KSU_KPROBES_HOOK/d;/^CONFIG_KSU_MANUAL_HOOK/d" "$DEFCONFIG_PATH"
-        sed -i "/^CONFIG_KPROBES/d;/^CONFIG_KPROBE_EVENTS/d;/^CONFIG_MODULES/d" "$DEFCONFIG_PATH"
-        printf "\nCONFIG_MODULES=y\nCONFIG_KPROBES=y\nCONFIG_KPROBE_EVENTS=y\nCONFIG_KSU=y\nCONFIG_KSU_KPROBES_HOOK=y\n" >> "$DEFCONFIG_PATH"
-        echo "[verify] defconfig tail:"
-        tail -n 8 "$DEFCONFIG_PATH"
+        sed -i "/^CONFIG_KSU/d" "$DEFCONFIG_PATH"
+        printf "\nCONFIG_KSU=y\n" >> "$DEFCONFIG_PATH"
+        tail -n 3 "$DEFCONFIG_PATH"
+        make -s O=out ARCH=${{ env.TARGET_ARCH }} ${{ env.KERNEL_DEFCONFIG }}
+        grep -E "^CONFIG_(KSU|KPROBES|EXT4_FS|MODULES)=" out/.config || true
+        if ! grep -qE "^CONFIG_KSU=" out/.config; then
+          echo "::error::CONFIG_KSU_MISSING_AFTER_DEFCONFIG"
+          exit 1
+        fi
         echo "UPLOADNAME=-KernelSU" >> $GITHUB_ENV
     - name: Build kernel
       run: |
@@ -126,22 +125,23 @@ jobs:
         export PATH=$GITHUB_WORKSPACE/kernel_workspace/clang-aosp/bin:$PATH
         export KBUILD_BUILD_HOST=Github-Action
         export KBUILD_BUILD_USER=$(echo ${{ github.actor }} | tr A-Z a-z)
-        make -j$(nproc --all) O=out ARCH=${{ env.TARGET_ARCH }} ${{ env.CUSTOM_CLANG_BUILD_COMMAND }} CC=clang ${{ env.BUILD_EXTRA_COMMAND }} ${{ env.KERNEL_DEFCONFIG }}
+        make -j$(nproc --all) O=out ARCH=${{ env.TARGET_ARCH }} ${{ env.CUSTOM_CLANG_BUILD_COMMAND }} CC=clang ${{ env.BUILD_EXTRA_COMMAND }} olddefconfig
         make -j$(nproc --all) O=out ARCH=${{ env.TARGET_ARCH }} ${{ env.CUSTOM_CLANG_BUILD_COMMAND }} CC=clang ${{ env.BUILD_EXTRA_COMMAND }}
 
     - name: Verify KernelSU compiled in
       if: env.USE_KERNELSU == 'true'
       run: |
-        set -e
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
-        echo "== out/.config KSU/KPROBES =="
-        grep -E "^CONFIG_(KSU|KPROBES|MODULES)" out/.config || true
-        echo "== kernelsu objects =="
-        ls -l out/drivers/kernelsu/ 2>/dev/null || echo "NO_KSU_DIR"
-        grep -q "^CONFIG_KSU=y" out/.config || { echo "FAIL: CONFIG_KSU not enabled"; exit 1; }
-        if ! ls out/drivers/kernelsu/*.o >/dev/null 2>&1; then echo "FAIL: kernelsu objects missing"; exit 1; fi
-        echo "== image markers =="
-        gzip -dc out/arch/${{ env.TARGET_ARCH }}/boot/${{ env.KERNEL_FILE }} 2>/dev/null | strings -a | grep -i -m5 "kernelsu" || echo "NOTE: no plain string found"
+        echo "KSU_CFG=$(grep -E '^CONFIG_KSU=' out/.config || echo NONE)"
+        echo "KSU_OBJ_COUNT=$(ls out/drivers/kernelsu/*.o 2>/dev/null | wc -l)"
+        if ! grep -qE '^CONFIG_KSU=' out/.config; then
+          echo "::error::CONFIG_KSU_ABSENT_IN_FINAL_CONFIG"
+          exit 1
+        fi
+        if [ "$(ls out/drivers/kernelsu/*.o 2>/dev/null | wc -l)" -eq 0 ]; then
+          echo "::error::KSU_OBJECTS_NOT_BUILT"
+          exit 1
+        fi
         echo "KSU_VERIFY_OK"
 
     - name: Check a kernel output files
@@ -217,4 +217,3 @@ jobs:
       with:
         name: boot${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
         path: kernel_workspace/boot.img
-# build trigger marker
