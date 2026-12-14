@@ -109,6 +109,8 @@ jobs:
         grep -n "^config " drivers/kernelsu/Kconfig || true
         grep -n "drivers/kernelsu/Kconfig" drivers/Kconfig || { echo "KCONFIG_SOURCE_MISSING"; exit 1; }
         grep -n "kernelsu" drivers/Makefile || { echo "MAKEFILE_PATCH_MISSING"; exit 1; }
+        grep -qF 'obj-$(CONFIG_KSU)' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+        grep -nF 'obj-$(CONFIG_KSU)' drivers/Makefile
         sed -i "/^CONFIG_KSU/d" "$DEFCONFIG_PATH"
         printf "\nCONFIG_KSU=y\n" >> "$DEFCONFIG_PATH"
         tail -n 3 "$DEFCONFIG_PATH"
